@@ -6,7 +6,7 @@
   `minimatch` and `deepmerge` advisories (issue #200); amended 2026-11-14 again, for the `shadcn`
   eject that resolves `deepmerge` and the ts-morph path of `minimatch` (issue #208); amended
   2026-11-19 for the `minimatch` resolution (issue #210); amended 2026-11-22 for the `effect`
-  override (issue #215)
+  override (issue #215); amended 2026-12-23 for the `mysql2` override (issue #225)
 - **Deciders**: Jefry Kurniawan
 
 ## Context
@@ -495,3 +495,71 @@ Delete the entry when a stable Prisma release depends on `effect >= 3.22.1` thro
 ADR-gated, so the entry goes in that upgrade's pull request: remove it,
 `npm install --package-lock-only`, `npm audit`, and read the parent's declared range as the
 2026-10-23 amendment requires.
+
+## Amendment — 2026-12-23: `mysql2`, reached through the Prisma CLI (issue #225)
+
+### Context
+
+[GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9) (CVE-2026-139877,
+Dependabot alert #29) is a high advisory published on 2026-12-21: SQL injection under the server's
+`NO_BACKSLASH_ESCAPES` SQL mode. It covers `mysql2 <= 3.24.6`, and the first patched release is
+`3.25.0`.
+
+The lockfile had one copy, `mysql2@3.24.4`. `prisma@7.10.1` declares it at **exactly** `3.24.4`, and
+`better-auth@1.7.23` names it as a peer at `^3.0.0`. The required `Audit dependencies` check
+therefore failed on `main` and on every pull request, whatever its diff.
+
+No upgrade within the pinned major fixes it. Read on 2026-12-23:
+
+- `7.10.1` is the newest stable Prisma 7 and the version installed.
+- `prisma@latest` is `8.0.1`, which pins the patched `mysql2@3.26.1`. It is a new major, and the
+  `latest` of `@prisma/client` and `@prisma/adapter-pg` is still `7.10.1`. Moving to it needs its
+  own ADR.
+- Dependabot reported `security_update_not_possible`: its only path was a downgrade to
+  `prisma@6.19.3`, which ADR 0001 and `CLAUDE.md` rule out.
+
+ADR 0007 rejected a `mysql2` override on 2026-10-23 because a stable Prisma upgrade closed the
+advisories open at the time. That alternative does not exist for this one.
+
+The advisory is not reachable here. The Prisma CLI loads `mysql2` for `prisma studio` against a
+MySQL URL, and this project's only database is PostgreSQL through `@prisma/adapter-pg`. The override
+keeps the gate green and closes the alert.
+
+### Decision
+
+The owner approved the override on 2026-12-23. The block is now:
+
+```json
+"overrides": {
+  "effect": "^3.22.1",
+  "mysql2": "^3.25.0",
+  "postcss": "^8.5.26",
+  "sharp": "^0.35.5"
+}
+```
+
+`mysql2` resolves to `3.27.0` (MIT, published 2026-12-15). It stays inside the `3.x` major and
+inside `better-auth`'s peer range, but outside Prisma's exact pin. The lockfile also moves two of
+its dependencies, `lru.min` from `1.1.4` to `1.1.5` and `sql-escaper` from `1.5.2` to `1.10.5` (both
+MIT), and drops `named-placeholders`, which `mysql2` no longer depends on. No package is new.
+
+| Check | Result |
+|---|---|
+| `npm ls mysql2` | `mysql2@3.27.0` under `better-auth@1.7.23` and `prisma@7.10.1`, deduped |
+| `npm audit --audit-level=high` | exit 0; one moderate advisory remains, `semver`, fixed by #224 |
+| `npx --no prisma validate` | `Prisma schema loaded from prisma.` / `The schemas at prisma are valid` |
+| `npx --no prisma generate` | `Generated Prisma Client (7.10.1)` |
+| `npx --no prisma migrate deploy` | on an empty local PostgreSQL 17: `All migrations have been successfully applied.` |
+| `npx --no prisma migrate status` | `9 migrations found in prisma/migrations` / `Database schema is up to date!` |
+| `npm run db:seed` | completes, attaching photos to the seed assets |
+| `npm run auth:generate` | `Your schema is already up to date.` |
+| `npm run build` | passes |
+
+`prisma studio` against a MySQL database was not exercised, because this project has none.
+
+### Removal condition
+
+Delete the entry when the installed Prisma depends on `mysql2 >= 3.25.0`, or no longer depends on
+`mysql2` at all. The Prisma upgrade is ADR-gated, so the entry goes in that upgrade's pull request:
+remove it, `npm install --package-lock-only`, `npm audit`, and read the parent's declared range as
+the 2026-10-23 amendment requires.
